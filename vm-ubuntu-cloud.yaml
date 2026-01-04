@@ -1,0 +1,77 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: ubuntu
+spec:
+  running: true
+  dataVolumeTemplates:
+    - metadata:
+        name: ubuntu-24-04-rootdisk
+      spec:
+        pvc:
+          accessModes:
+            - ReadWriteOnce
+          storageClassName: standard
+          resources:
+            requests:
+              storage: 10Gi
+        source:
+          registry:
+            url: "docker://quay.io/containerdisks/ubuntu:24.04"
+  template:
+    metadata:
+      labels:
+        kubevirt.io/vm: vm-ubuntu-cloud
+    spec:
+      domain:
+        cpu:
+          cores: 2
+          model: host-passthrough
+        resources:
+          requests:
+            memory: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+        features:
+          smm:
+            enabled: true
+        firmware:
+          bootloader:
+            efi:
+              secureBoot: false
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          dataVolume:
+            name: ubuntu-24-04-rootdisk
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              users:
+                - name: student
+                  sudo: ALL=(ALL) NOPASSWD:ALL
+                  lock_passwd: false
+                  plain_text_passwd: ubuntu
+              packages:
+                - ubuntu-desktop-minimal
+                - gdm3
+                - firefox
+                - qemu-guest-agent
+              runcmd:
+                - systemctl set-default graphical.target
+                - systemctl enable gdm3
+                - systemctl start gdm3
+                - systemctl enable qemu-guest-agent
+                - systemctl start qemu-guest-agent
