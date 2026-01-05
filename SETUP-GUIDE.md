@@ -5,10 +5,21 @@ This guide sets up ephemeral Ubuntu desktop VMs with web-based VNC access for tr
 
 ---
 
+## 📋 Two Ways to Deploy
+
+### Option A: Using Makefile (Recommended)
+The project includes a Makefile that automates all steps. Run `make help` to see available commands.
+
+### Option B: Manual Steps (This Guide)
+Follow the detailed instructions below for complete understanding of the process.
+
+---
+
 ## Prerequisites
 - Kubernetes cluster (bare metal recommended)
 - kubectl configured
 - Internet access for downloads
+- Docker for building VNC proxy image
 
 ---
 
@@ -33,7 +44,7 @@ kubectl get kubevirt.kubevirt.io/kubevirt -n kubevirt -o=jsonpath="{.status.phas
 kubectl get all -n kubevirt
 ```
 
-Expected output: All pods should be Running.
+Expected output: All pods should be Running and kubevirt should be in deployed phase.
 
 ---
 
@@ -79,11 +90,6 @@ virtctl version
 ## Step 4: Clone the Project Repository
 
 ```bash
-# Clone the repo (replace with your actual repo)
-cd ~
-git clone <your-repo-url> kubevirt-lab
-cd kubevirt-lab
-```
 
 The repository should contain:
 - `Dockerfile` - VNC proxy container image
@@ -125,21 +131,90 @@ kind load docker-image vnc-proxy:v1
 
 This creates a shared Ubuntu disk with desktop pre-installed. All VMs will use this as a base.
 
-```bash
-# Check the golden-image-dv.yaml file
-cat golden-image-dv.yaml
+### 6.1: Import Base Ubuntu Image
 
-# Create the DataVolume
+```bash
+# Create the DataVolume (imports Ubuntu 24.04 from registry)
 kubectl apply -f golden-image-dv.yaml
 
-# Wait for it to complete (5-10 minutes - downloads Ubuntu and installs desktop)
-kubectl wait --for=condition=Ready dv/ubuntu-golden-rootdisk --timeout=15m
+# Wait for import to complete (2-3 minutes)
+kubectl get dv --watch
 
-# Check status
+# Verify
 kubectl get dv ubuntu-golden-rootdisk
 ```
 
-Expected: STATUS should be "Succeeded", PROGRESS "100.0%"
+Expected: STATUS "Succeeded", PROGRESS "100.0%"
+
+**Note:** At this point, the disk only has base Ubuntu (no desktop). We need to install desktop packages next.
+
+### 6.2: Install Desktop Environment into Golden Image
+
+Create a temporary setup VM to install desktop packages:
+
+```bash
+# Create setup VM (writes directly to golden disk)
+kubectl apply -f vm.yaml
+
+# Wait for VM to start
+kubectl wait --for=condition=Ready vmi/ubuntu --timeout=5m
+```
+
+**Important:** Wait for cloud-init to finish installing desktop packages. You can check status:
+
+```bash
+# Check if cloud-init finished
+virtctl console ubuntu
+# Login: student/ubuntu
+# Run: sudo cloud-init status
+# Expected: "status: done"
+# Press Ctrl+] to exit console
+```
+
+### 6.3: Generalize and Stop Setup VM
+
+Once desktop is installed, generalize the image (remove machine-specific data):
+
+```bash
+# Via console:
+virtctl console ubuntu
+
+# Login and run the commands, then: sudo poweroff
+sudo cloud-init clean --logs --seed
+sudo rm -rf /var/lib/cloud/instances
+sudo rm -f /etc/machine-id /var/lib/dbus/machine-id
+sudo truncate -s 0 /etc/hostname
+sudo poweroff
+```
+
+### 6.4: Delete Setup VM (Keep the Disk!)
+
+```bash
+# Delete the setup VM (the golden disk PVC remains)
+kubectl delete vm ubuntu
+
+# Verify disk is still there
+kubectl get pvc ubuntu-golden-rootdisk
+```
+
+**Golden image is now ready!** It contains Ubuntu 24.04 + Desktop + Firefox.
+
+> **📝 Important:** The golden image has been configured with:
+> - Username: `student`
+> - Password: `ubuntu`
+> 
+> These credentials are baked into the golden image and will be used by all student VMs.  
+> If you want different credentials, modify the `users:` section in `vm.yaml` before Step 6.2.
+
+---
+
+# 🎓 PROVISIONING PHASE
+
+> **Important:** Steps 1-6 above are **one-time setup** to create the golden image.  
+> The following steps (7-9) are the **actual provisioning workflow** you'll repeat for each training session.  
+> Once you have `ubuntu-golden-rootdisk` with desktop installed, you can create as many student VMs as needed - they all share this base image!
+> 
+> **🔐 Default Credentials:** All VMs use `student` / `ubuntu` (username/password)
 
 ---
 
@@ -201,14 +276,12 @@ spec:
             userData: |
               #cloud-config
               hostname: student$i
-              users:
-                - name: student
-                  sudo: ALL=(ALL) NOPASSWD:ALL
-                  lock_passwd: false
-                  plain_text_passwd: ubuntu
 EOF
 done
 ```
+
+> **Note:** Cloud-init above only sets hostname. The username/password are inherited from the golden image.  
+> All student VMs will use `student` / `ubuntu` credentials from the golden image.
 
 ### For 20 students:
 
@@ -273,11 +346,13 @@ Use the INTERNAL-IP or EXTERNAL-IP column.
 
 ---
 
+![alt text](image.png)
+
 ## Architecture Overview
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│ ubuntu-golden-rootdisk PVC (10GB)                   │
+│ ubuntu-golden-rootdisk PVC (20GB)                   │
 │ ✓ Ubuntu 24.04 + Desktop + Firefox                  │
 │ ✓ Shared by all VMs (read-only)                     │
 └────────────┬────────────────────────────────────────┘
@@ -329,9 +404,9 @@ sudo cloud-init status --long
 
 ### Disk full error during golden image creation?
 ```bash
-# Increase storage in golden-image-dv.yaml
-# Change: storage: 10Gi
-# To: storage: 20Gi
+# The golden image is already configured with 20Gi in golden-image-dv.yaml
+# If you still need more space, increase it further:
+sed -i 's/20Gi/30Gi/' golden-image-dv.yaml
 ```
 
 ---
@@ -374,12 +449,10 @@ To create 50 students instead of 20:
 
 - **Golden image**: 10-20GB (one-time)
 - **Per VM overlay**: ~2-5GB ephemeral
-- **Total for 20 VMs**: ~10GB + (20 × 3GB) = **70GB**
+- **Total for 20 VMs**: ~20GB + (20 × 3GB) = **80GB**
 
 Much better than 20 × 20GB = 400GB!
 
 ---
 
-## Questions?
-
-Contact: [Your contact info]
+More questions: **beldho@binghamton.edu**

@@ -50,6 +50,7 @@ spec:
                   sudo: ALL=(ALL) NOPASSWD:ALL
                   lock_passwd: false
                   plain_text_passwd: ubuntu
+              package_update: true
               packages:
                 - ubuntu-desktop-minimal
                 - gdm3
@@ -58,6 +59,4 @@ spec:
               runcmd:
                 - systemctl set-default graphical.target
                 - systemctl enable gdm3
-                - systemctl start gdm3
                 - systemctl enable qemu-guest-agent
-                - systemctl start qemu-guest-agent

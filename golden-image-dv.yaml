@@ -2,14 +2,16 @@ apiVersion: cdi.kubevirt.io/v1beta1
 kind: DataVolume
 metadata:
   name: ubuntu-golden-rootdisk
+  annotations:
+    cdi.kubevirt.io/storage.bind.immediate.requested: "true"
 spec:
-  source:
-    registry:
-      url: "docker://quay.io/containerdisks/ubuntu:24.04"
-  pvc:
+  storage:
     accessModes:
       - ReadWriteOnce
     resources:
       requests:
-        storage: 10Gi
+        storage: 20Gi
     storageClassName: standard
+  source:
+    registry:
+      url: "docker://quay.io/containerdisks/ubuntu:24.04"
