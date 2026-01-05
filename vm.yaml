@@ -4,20 +4,6 @@ metadata:
   name: ubuntu
 spec:
   running: true
-  dataVolumeTemplates:
-    - metadata:
-        name: ubuntu-24-04-rootdisk
-      spec:
-        pvc:
-          accessModes:
-            - ReadWriteOnce
-          storageClassName: standard
-          resources:
-            requests:
-              storage: 10Gi
-        source:
-          registry:
-            url: "docker://quay.io/containerdisks/ubuntu:24.04"
   template:
     metadata:
       labels:
@@ -29,7 +15,7 @@ spec:
           model: host-passthrough
         resources:
           requests:
-            memory: 1Gi
+            memory: 2Gi
         devices:
           disks:
             - name: rootdisk
@@ -53,8 +39,8 @@ spec:
           pod: {}
       volumes:
         - name: rootdisk
-          dataVolume:
-            name: ubuntu-24-04-rootdisk
+          persistentVolumeClaim:
+            claimName: ubuntu-golden-rootdisk
         - name: cloudinitdisk
           cloudInitNoCloud:
             userData: |
